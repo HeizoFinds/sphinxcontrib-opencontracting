@@ -6,6 +6,7 @@ Unreleased
 
 -  Add support for Python 3.15.
 -  Drop support for Python 3.10.
+-  Warn when a ``workedexample`` tag isn't referenced by any ``workedexamplelist``.
 
 0.0.11 (2026-02-27)
 -------------------

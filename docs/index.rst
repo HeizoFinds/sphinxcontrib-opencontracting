@@ -116,7 +116,7 @@ Use:
 .. code-block:: rst
 
    .. workedexample:: Unsuccessful tender
-      :tag: tender
+      :tags: tender
 
    .. workedexamplelist:: The following worked examples are available for the tender section
       :tag: tender
@@ -125,6 +125,8 @@ Where:
 
 - The ``workedexample`` directive is used at the top of a section to mark the content as a worked example. Its argument is used as the text of the hyperlink rendered by the ``workedexamplelist`` directive. Tag the worked example with one or more comma-separated tags, using the ``tags`` option.
 - The ``workedexamplelist`` directive is used to list all the worked examples tagged with the specified ``tag``.
+
+Sphinx warns if no ``workedexamplelist`` in the documentation refers to a tag on a ``workedexample``.
 
 To render:
 

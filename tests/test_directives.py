@@ -176,13 +176,39 @@ def test_code_description_missing_column(app, status, warning):
 def test_workedexample(app, status, warning):
     env = app.builder.env
     assert not hasattr(env, WORKEDEXAMPLE_ENV_ATTRIBUTE)
-    assert_build(app, status, warning, "workedexample")
+    assert_build(
+        app, status, warning, "workedexample", ["index.rst:1: WARNING: No workedexamplelist refers to tag tender"]
+    )
     assert getattr(env, WORKEDEXAMPLE_ENV_ATTRIBUTE)[0]["title"] == "Unsuccessful tender"
 
 
 @pytest.mark.sphinx(buildername="html", srcdir=path("workedexamplelist"), freshenv=True)
 def test_workedexamplelist(app, status, warning):
-    assert_build(app, status, warning, "workedexamplelist")
+    assert_build(
+        app,
+        status,
+        warning,
+        "workedexamplelist",
+        ["index.rst:1: WARNING: No workedexamplelist refers to tag contract"],
+    )
+
+
+def test_workedexamplelist_in_another_document(make_app, tmp_path):
+    (tmp_path / "conf.py").write_text('extensions = ["sphinxcontrib.opencontracting"]', encoding="utf-8")
+    (tmp_path / "index.rst").write_text(
+        ".. workedexample:: Unsuccessful tender\n   :tags: tender, tender\n\n.. workedexample:: Untagged\n",
+        encoding="utf-8",
+    )
+    listing = tmp_path / "listing.rst"
+    listing.write_text(":orphan:\n\n.. workedexamplelist:: Tenders\n   :tag: tender\n", encoding="utf-8")
+
+    app = make_app(srcdir=tmp_path, freshenv=True)
+    app.build()
+    assert not app.warning.getvalue()
+
+    listing.unlink()
+    app.build()
+    assert app.warning.getvalue().count("index.rst:1: WARNING: No workedexamplelist refers to tag tender") == 1
 
 
 @pytest.mark.sphinx(buildername="html", srcdir=path("workedexamplelist-non-existing"), freshenv=True)

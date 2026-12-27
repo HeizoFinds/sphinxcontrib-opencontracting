@@ -13,6 +13,7 @@ from myst_parser.mdit_to_docutils.base import DocutilsRenderer, make_document
 from myst_parser.parsers.mdit import create_md_parser
 from ocdsextensionregistry import ExtensionRegistry
 from sphinx.errors import SphinxError
+from sphinx.util import logging
 
 try:
     from docutils.parsers.rst.roles import normalize_options
@@ -25,6 +26,7 @@ extensions_url = f"{url_prefix}extensions.csv"
 extension_versions_url = f"{url_prefix}extension_versions.csv"
 extension_explorer_template = "https://extensions.open-contracting.org/{}/extensions/{}/{}/"
 WORKEDEXAMPLE_ENV_ATTRIBUTE = "workedexample_all_worked_examples"
+logger = logging.getLogger(__name__)
 
 
 # to_docutils was removed in myst-parser>=0.18.
@@ -252,14 +254,22 @@ def depart_worked_example(self, node):
     self.depart_paragraph(node)
 
 
+def worked_example_list_tags(env):
+    if not hasattr(env, "workedexamplelist_tags"):
+        env.workedexamplelist_tags = {}
+    return env.workedexamplelist_tags
+
+
 class WorkedExampleList(Directive):
     required_arguments = 1
     final_argument_whitespace = True
     option_spec = {"tag": directives.unchanged}
 
     def run(self):
+        env = self.state.document.settings.env
         title = self.arguments[0]
         tag = self.options.pop("tag", "")
+        worked_example_list_tags(env).setdefault(env.docname, set()).add(tag)
 
         return [worked_example_list(tag=tag, title=title)]
 
@@ -273,7 +283,7 @@ class WorkedExample(Directive):
         env = self.state.document.settings.env
 
         title = self.arguments[0]
-        tags = self.options.pop("tags", "")
+        tags = sorted({tag.strip() for tag in self.options.pop("tags", "").split(",")})
 
         target_id = f"worked-example-{env.new_serialno('worked-example')}"
         target_node = nodes.target("", "", ids=[target_id])
@@ -297,6 +307,7 @@ class WorkedExample(Directive):
 
 
 def purge_worked_examples(app, env, docname):
+    worked_example_list_tags(env).pop(docname, None)
     if not hasattr(env, WORKEDEXAMPLE_ENV_ATTRIBUTE):
         return
 
@@ -308,11 +319,31 @@ def purge_worked_examples(app, env, docname):
 
 
 def merge_worked_examples(app, env, docnames, other):
+    for docname, tags in worked_example_list_tags(other).items():
+        if docname in docnames:
+            worked_example_list_tags(env)[docname] = tags
+
     if not hasattr(env, WORKEDEXAMPLE_ENV_ATTRIBUTE):
         setattr(env, WORKEDEXAMPLE_ENV_ATTRIBUTE, [])
 
     if hasattr(other, WORKEDEXAMPLE_ENV_ATTRIBUTE):
-        getattr(env, WORKEDEXAMPLE_ENV_ATTRIBUTE).extend(getattr(other, WORKEDEXAMPLE_ENV_ATTRIBUTE))
+        getattr(env, WORKEDEXAMPLE_ENV_ATTRIBUTE).extend(
+            example for example in getattr(other, WORKEDEXAMPLE_ENV_ATTRIBUTE) if example["docname"] in docnames
+        )
+
+
+def check_worked_example_tags(app, env):
+    # A list can be in a different document, including one not reread in an incremental build.
+    referenced = set().union(*worked_example_list_tags(env).values())
+    for example in getattr(env, WORKEDEXAMPLE_ENV_ATTRIBUTE, []):
+        for tag in example["tags"]:
+            if tag and tag not in referenced:
+                logger.warning(
+                    "No workedexamplelist refers to tag %s",
+                    tag,
+                    location=(example["docname"], example["lineno"]),
+                    type="workedexample",
+                )
 
 
 def process_worked_example_nodes(app, doctree, fromdocname):
@@ -332,7 +363,7 @@ def process_worked_example_nodes(app, doctree, fromdocname):
 
         items = []
         for example in getattr(env, WORKEDEXAMPLE_ENV_ATTRIBUTE):
-            if tag not in example["tags"].split(","):
+            if tag not in example["tags"]:
                 continue
 
             uri = f"{app.builder.get_relative_uri(fromdocname, example['docname'])}#{example['target']['refid']}"
@@ -369,6 +400,7 @@ def setup(app):
     app.connect("doctree-resolved", process_worked_example_nodes)
     app.connect("env-purge-doc", purge_worked_examples)
     app.connect("env-merge-info", merge_worked_examples)
+    app.connect("env-updated", check_worked_example_tags)
 
     app.add_config_value("extension_versions", {}, rebuild=True)
     app.add_config_value(
@@ -381,3 +413,5 @@ def setup(app):
         },
         rebuild=True,
     )
+
+    return {"env_version": 1}
